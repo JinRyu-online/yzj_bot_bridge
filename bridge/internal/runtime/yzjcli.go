@@ -168,6 +168,7 @@ func (r *Runtime) onPollMessage(key string, msg yzjcli.Message) {
 		enabled[t.BotID] = v
 	}
 	meta := r.pollMeta[key]
+	watcher := r.PollWatchers[key]
 	disp := r.Disp
 	r.mu.Unlock()
 	if disp == nil || meta.GroupID == "" {
@@ -187,6 +188,15 @@ func (r *Runtime) onPollMessage(key string, msg yzjcli.Message) {
 		if !pollTrigger(t, msg) {
 			continue
 		}
+		q := inbound.QuoteFromParam(msg.Param)
+		if q != nil && watcher != nil {
+			// 只有开启 fetch_full_text 的 bot 才用最近消息缓存补全文。
+			if b := r.Reg.Get(t.BotID); b != nil && b.Config.QuoteFetchFull {
+				if full := watcher.QuotedContent(q.MsgID); full != "" {
+					q.Summary = full
+				}
+			}
+		}
 		norm := inbound.Normalized{
 			OpenID:      msg.FromOpenID,
 			MsgID:       msg.MsgID,
@@ -194,6 +204,7 @@ func (r *Runtime) onPollMessage(key string, msg yzjcli.Message) {
 			Source:      "yzj_cli",
 			ForceTarget: true,
 			Attachments: convertAttachments(msg.Attachments()),
+			Quote:       q,
 		}
 		disp.Handle(t.BotID, norm)
 	}

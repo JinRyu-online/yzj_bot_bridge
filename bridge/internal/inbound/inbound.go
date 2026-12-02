@@ -19,6 +19,7 @@ import (
 	"yzj-bridge/internal/jobs"
 	"yzj-bridge/internal/memory"
 	"yzj-bridge/internal/orchestrator"
+	"yzj-bridge/internal/quote"
 	"yzj-bridge/internal/registry"
 	"yzj-bridge/internal/sessions"
 	"yzj-bridge/internal/yzjcli"
@@ -44,7 +45,11 @@ type Normalized struct {
 	// ForceTarget skips the "@bot" text check because the poller already
 	// matched the message (image quote, at-segment, etc.).
 	ForceTarget bool
-	Raw         map[string]any
+	// Quote is the reply/reference target when the user replies to a message
+	// (nil when the message is not a reply). It is injected into the prompt by
+	// Handle, never used for trigger decisions.
+	Quote *quote.Quote
+	Raw   map[string]any
 }
 
 // Attachment is one media item carried by an inbound message.
@@ -139,6 +144,7 @@ func Normalize(raw map[string]any) (Normalized, bool) {
 		RobotName: firstString(msg, "robotName", "robot_name", "botName"),
 		Raw:       msg,
 	}
+	n.Quote = quoteFromRaw(msg)
 	if gt := firstString(msg, "groupType", "group_type"); gt != "" {
 		fmt.Sscanf(gt, "%d", &n.GroupType)
 	}
@@ -194,6 +200,50 @@ func wsAttachments(msg map[string]any) []Attachment {
 		})
 	}
 	return out
+}
+
+// quoteFromRaw 从原始入站载荷提取引用指向：WSS 的 msgParam、部分 webhook
+// 帧的 param、以及少数扁平字段三种形态。
+func quoteFromRaw(msg map[string]any) *quote.Quote {
+	if p, ok := parseMsgParam(msg["msgParam"]); ok {
+		if q := QuoteFromParam(p); q != nil {
+			return q
+		}
+	}
+	if p, ok := parseMsgParam(msg["param"]); ok {
+		if q := QuoteFromParam(p); q != nil {
+			return q
+		}
+	}
+	id := firstString(msg, "replyMsgId", "reply_msg_id")
+	if id == "" {
+		return nil
+	}
+	openID := firstString(msg, "replyOpenId", "reply_open_id")
+	return &quote.Quote{
+		MsgID:      id,
+		OpenID:     openID,
+		PersonName: firstString(msg, "replyPersonName", "reply_person_name"),
+		Summary:    firstString(msg, "replySummary", "reply_summary"),
+		IsBot:      strings.HasPrefix(strings.ToUpper(openID), "BOT-"),
+	}
+}
+
+// QuoteFromParam 把平台消息参数转成引用指向（轮询路径复用）。
+func QuoteFromParam(p yzjcli.MessageParam) *quote.Quote {
+	id := strings.TrimSpace(p.ReplyMsgID)
+	summary := strings.TrimSpace(p.ReplySummary)
+	if id == "" && summary == "" {
+		return nil
+	}
+	openID := strings.TrimSpace(p.ReplyOpenID)
+	return &quote.Quote{
+		MsgID:      id,
+		OpenID:     openID,
+		PersonName: strings.TrimSpace(p.ReplyPersonName),
+		Summary:    summary,
+		IsBot:      strings.HasPrefix(strings.ToUpper(openID), "BOT-"),
+	}
 }
 
 // parseMsgParam 兼容 msgParam 为 JSON 字符串或已解析对象两种形态。
@@ -351,6 +401,15 @@ func (d *Dispatcher) Handle(botID string, n Normalized) {
 		body = yzjout.FormatCompletionReply(body, n.OpenID, n.Name, b.Config.MentionOnReply)
 		d.sendTracked(b.Config.ID, b.Config.SendMsgURL, body, n.OpenID, &yzjout.ReplyMeta{MsgID: n.MsgID, PersonName: n.Name, GroupType: n.GroupType, Summary: n.Content})
 		return
+	}
+	// 引用回复注入：放在命令解析之后、排队/派发之前，保证命令与 @ 剥离
+	// 不受引用块影响；写入 cmdRes.RestText 后直接执行与排队恢复两条路径都生效。
+	if b.Config.QuoteEnabled && n.Quote != nil && quote.HasRealBody(cmdRes.RestText) {
+		if block := n.Quote.PromptBlock(b.Config.QuoteMaxRunes); block != "" {
+			cmdRes.RestText = block + "\n\n" + cmdRes.RestText
+			log.Printf("bot=%s quote reply_msg=%s person=%q is_bot=%v summary_runes=%d",
+				b.Config.ID, n.Quote.MsgID, n.Quote.PersonName, n.Quote.IsBot, len([]rune(n.Quote.Summary)))
+		}
 	}
 	scope := d.queueScope(b, n.OpenID)
 	res := d.Jobs.TryAccept(scope, n.OpenID, n.Name, cmdRes.RestText, queuedJob{Bot: b, N: n, Cmd: cmdRes})

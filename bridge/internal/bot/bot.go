@@ -82,6 +82,11 @@ type Config struct {
 	YzjTrigger string `json:"yzj_trigger"`
 	// MemoryEnabled defaults true; only effective when defaults.memory.enabled is on.
 	MemoryEnabled bool `json:"memory_enabled"`
+	// QuoteContext：云之家引用回复注入（见 internal/quote）。零值不可用，
+	// 必须由 config 解析层写入默认值（true/1200/false）。
+	QuoteEnabled   bool `json:"quote_context_enabled"`
+	QuoteMaxRunes  int  `json:"quote_context_max_runes"`
+	QuoteFetchFull bool `json:"quote_context_fetch_full_text"`
 }
 
 type RuntimeStatus struct {

@@ -57,6 +57,7 @@
 4. **`groupId` 存在**（虽本样本是单聊 `BOT-…`），仍按计划保留 `Normalized.GroupID` 与兜底开关，但不作为主路径。
 5. **控制帧**（`auth`/`addressbook`/`pong`）没有 `content`，`Normalize` 返回 false，`ClassifyWS` 会归为 `control`，不会误触发。
 6. **群聊 @ 帧尚未抓**：本次通道是机器人单聊（`groupId=BOT-…`、`groupType=3`）。群聊 `@机器人` 的 at 段、引用（reply）字段预计同样在 `msgParam.desc` / `msgParam.reply*` 里，但**需补一次群聊抓帧确认**（Phase 1 的 `TargetsBot` 依赖它）。
+7. **引用回复帧（v0.4.5 新增依赖）**：用户引用消息追问时，平台消息的 `param` 已实测带 `replyMsgId / replyOpenId / replyPersonName / replySummary`（`yzj-cli im message list` 样本）。WSS `msgParam` 是否同样携带尚未抓帧确认；代码已按"字段缺失即 nil"防御式解析（`inbound.quoteFromRaw` 三路兜底：msgParam / param / 顶层扁平字段）。抓帧时请同时补一条群聊引用帧，落 `bridge/internal/inbound/testdata/ws_quote.json`（脱敏），抓完立即关闭 `ws_debug_frames` 并核对 `runtime-*.jsonl` 行数确认清理。
 
 ## 5. 对实现的影响
 

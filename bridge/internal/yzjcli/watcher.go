@@ -78,7 +78,16 @@ type Watcher struct {
 	authFails    int
 	backoff      time.Duration
 	lastThrottle time.Time
+
+	// recent 是该群最近消息的环形缓存（仅内存），供引用回复补全文使用；
+	// 不落盘、不跨群。
+	recentMu  sync.Mutex
+	recent    map[string]Message
+	recentIDs []string
 }
+
+// recentCacheLimit caps the per-group message cache.
+const recentCacheLimit = 80
 
 // SetEnabled starts/stops the polling loop.
 func (w *Watcher) SetEnabled(v bool) {
@@ -210,6 +219,7 @@ func (w *Watcher) pollOnce(ctx context.Context) {
 		w.noteErrorf("cursor %s not found within catch-up window; skipping %d message(s) to avoid replay", st.LastMsgID, len(msgs))
 	}
 	if len(msgs) > 0 && found {
+		w.cacheRecent(msgs)
 		w.dispatch(ctx, msgs)
 	}
 	// Always advance the cursor, even when messages were skipped. Use Update
@@ -256,6 +266,43 @@ func (w *Watcher) gather(ctx context.Context, page MessagePage, cursor string) (
 		}
 	}
 	return dedupeMsgs(append(older, list...)), false, nil
+}
+
+// cacheRecent stores messages by id for quote full-text lookup.
+func (w *Watcher) cacheRecent(msgs []Message) {
+	w.recentMu.Lock()
+	defer w.recentMu.Unlock()
+	if w.recent == nil {
+		w.recent = map[string]Message{}
+	}
+	for _, m := range msgs {
+		if strings.TrimSpace(m.MsgID) == "" {
+			continue
+		}
+		if _, ok := w.recent[m.MsgID]; !ok {
+			w.recentIDs = append(w.recentIDs, m.MsgID)
+		}
+		w.recent[m.MsgID] = m
+	}
+	for len(w.recentIDs) > recentCacheLimit {
+		id := w.recentIDs[0]
+		w.recentIDs = w.recentIDs[1:]
+		delete(w.recent, id)
+	}
+}
+
+// QuotedContent returns the full content of a cached message ("" if absent).
+func (w *Watcher) QuotedContent(msgID string) string {
+	if strings.TrimSpace(msgID) == "" {
+		return ""
+	}
+	w.recentMu.Lock()
+	defer w.recentMu.Unlock()
+	m, ok := w.recent[msgID]
+	if !ok {
+		return ""
+	}
+	return strings.TrimSpace(m.Content)
 }
 
 func (w *Watcher) dispatch(ctx context.Context, msgs []Message) {

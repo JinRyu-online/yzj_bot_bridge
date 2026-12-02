@@ -12,6 +12,7 @@ import (
 	"unicode/utf8"
 
 	"yzj-bridge/internal/jobs"
+	"yzj-bridge/internal/quote"
 )
 
 const (
@@ -329,10 +330,10 @@ func FormatJobList(snap jobs.Snapshot) string {
 	b.WriteString("执行中：")
 	b.WriteString(jobWho(snap.Current.Name, snap.Current.OpenID))
 	b.WriteString("\n内容：")
-	b.WriteString(clipJobText(snap.Current.Content, 80))
+	b.WriteString(clipJobText(quote.StripAll(snap.Current.Content), 80))
 	if extra := strings.TrimSpace(snap.Extra); extra != "" {
 		b.WriteString("\n补充：")
-		b.WriteString(clipJobText(extra, 80))
+		b.WriteString(clipJobText(quote.StripAll(extra), 80))
 	}
 	b.WriteString("\n\n待执行")
 	if len(snap.Queue) == 0 {
@@ -341,7 +342,7 @@ func FormatJobList(snap jobs.Snapshot) string {
 	}
 	b.WriteString(fmt.Sprintf("（%d）\n", len(snap.Queue)))
 	for i, it := range snap.Queue {
-		b.WriteString(fmt.Sprintf("%d. %s：%s", i+1, jobWho(it.Name, it.OpenID), clipJobText(it.Content, 80)))
+		b.WriteString(fmt.Sprintf("%d. %s：%s", i+1, jobWho(it.Name, it.OpenID), clipJobText(quote.StripAll(it.Content), 80)))
 		if i+1 < len(snap.Queue) {
 			b.WriteString("\n")
 		}

@@ -13,6 +13,7 @@ import (
 	"yzj-bridge/internal/registry"
 	"yzj-bridge/internal/runlock"
 	"yzj-bridge/internal/sessions"
+	"yzj-bridge/internal/quote"
 	"yzj-bridge/internal/skills"
 )
 
@@ -75,7 +76,7 @@ func (o *Orchestrator) dispatch(receiveBotID, content, openID, name string, over
 		return DispatchResult{Reply: "未找到处理机器人: " + handlerID, HandlerBotID: handlerID, ReceiveBotID: receiveBotID}
 	}
 	clean := commands.StripBotMention(content, handler, o.Reg.Names(), false)
-	log.Printf("bot=%s ask from=%s: %s", handlerID, name, clip(clean, 800))
+	log.Printf("bot=%s ask from=%s: %s", handlerID, name, clip(quote.StripAll(clean), 800))
 	ws := sessions.ResolveAgentWorkspace(handler.Config, openID, o.Store)
 	lockCtx := ctx
 	if lockCtx == nil {
@@ -157,7 +158,7 @@ func (o *Orchestrator) dispatch(receiveBotID, content, openID, name string, over
 	log.Printf("bot=%s reply: %s", handlerID, clip(result.Reply, 2000))
 	if o.Memory != nil {
 		// Non-blocking record + maybe enqueue profiler.
-		go o.Memory.AfterDispatch(handler.Config, openID, bindOpenID, name, clean, result)
+		go o.Memory.AfterDispatch(handler.Config, openID, bindOpenID, name, quote.StripAll(clean), result)
 	}
 	return DispatchResult{Reply: result.Reply, Status: result.Status, HandlerBotID: handlerID, ReceiveBotID: receiveBotID}
 }

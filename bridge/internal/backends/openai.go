@@ -17,6 +17,7 @@ import (
 
 	"yzj-bridge/internal/bot"
 	"yzj-bridge/internal/processutil"
+	"yzj-bridge/internal/quote"
 	"yzj-bridge/internal/sessions"
 )
 
@@ -245,7 +246,7 @@ func (o *OpenAIBackend) Run(prompt string, opts bot.RunOpts) bot.RunResult {
 		}
 	}
 	if key, ok := sessions.ResolveSessionKey(o.cfg, opts.OperatorOpenID); ok {
-		sessions.AppendConversation(o.cfg.ConversationsDir, o.cfg.Group, o.cfg.ID, key, "user", prompt)
+		sessions.AppendConversation(o.cfg.ConversationsDir, o.cfg.Group, o.cfg.ID, key, "user", quote.StripAll(prompt))
 		sessions.AppendConversation(o.cfg.ConversationsDir, o.cfg.Group, o.cfg.ID, key, "assistant", final)
 	}
 	emit(bot.StreamEvent{Type: "done", Text: final})
